@@ -8,5 +8,26 @@ function parseRows(html,station){if(!html.includes('station_schedule_form'))thro
 function collect(stations,date,fetchPage){const trains=[],failed=[];let consecutive=0;
  for(let i=0;i<stations.length;i++){const [station,id]=stations[i];try{trains.push(...parseRows(fetchPage(id),station));consecutive=0}catch(e){failed.push(station);if(++consecutive>=3){failed.push(...stations.slice(i+1).map(s=>s[0]));break}}}
  if(!trains.length)throw Error(`no timetable data for ${date}`);return {date,trains,failed,stationCount:stations.length};}
-function retainDays(old,updates,today){const [day,month,year]=today.split('-').map(Number),base=Date.UTC(year,month-1,day),byDate=new Map();for(const snapshot of [...old,...updates]){if(!snapshot||!Array.isArray(snapshot.trains)||!/^\d{2}-\d{2}-\d{4}$/.test(snapshot.date))continue;const [d,m,y]=snapshot.date.split('-').map(Number),delta=(Date.UTC(y,m-1,d)-base)/86400000;if(delta>=-6&&delta<=1)byDate.set(snapshot.date,snapshot)}return [...byDate.values()].sort((a,b)=>{const timestamp=s=>{const [d,m,y]=s.date.split('-').map(Number);return Date.UTC(y,m-1,d)};return timestamp(a)-timestamp(b)})}
+function utcDay(value) {
+ const match = typeof value === 'string' && /^(\d{2})-(\d{2})-(\d{4})$/.exec(value);
+ if (!match) return NaN;
+ const [day, month, year] = match.slice(1).map(Number);
+ const date = new Date(0);
+ date.setUTCFullYear(year, month - 1, day);
+ if (date.getUTCFullYear() !== year || date.getUTCMonth() !== month - 1 || date.getUTCDate() !== day) return NaN;
+ return date.getTime();
+}
+function retainDays(old, updates, today) {
+ const base = utcDay(today);
+ if (!Number.isFinite(base)) throw Error('invalid timetable reference date');
+ const byDate = new Map();
+ for (const snapshot of [...old, ...updates]) {
+  if (!snapshot || !Array.isArray(snapshot.trains)) continue;
+  const timestamp = utcDay(snapshot.date);
+  if (!Number.isFinite(timestamp)) continue;
+  const delta = (timestamp - base) / 86400000;
+  if (delta >= -6 && delta <= 1) byDate.set(snapshot.date, snapshot);
+ }
+ return [...byDate.values()].sort((a, b) => utcDay(a.date) - utcDay(b.date));
+}
 module.exports={parseRows,collect,retainDays};
